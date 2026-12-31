@@ -159,6 +159,14 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 6. Runtime Maven Dependencies (Fetched via Gradle)
 
 - **Kotlin Coroutines** (`org.jetbrains.kotlinx:kotlinx-coroutines-*`) — Apache License 2.0
-- **Gson** (`com.google.code.gson:gson`, transitive via `muse-gadget-android:core`) — Apache License 2.0
+- **Gson** (`com.google.code.gson:gson`) — Apache License 2.0
 - **OkHttp** (`com.squareup.okhttp3:okhttp`, transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **Bouncy Castle Provider** (`org.bouncycastle:bcprov-jdk18on`, transitive via `muse-gadget-android:core`) — MIT License
+- **ONNX Runtime Android 1.24.3** (`com.microsoft.onnxruntime:onnxruntime-android`), Copyright (c) Microsoft Corporation — [MIT License](https://github.com/microsoft/onnxruntime/blob/v1.24.3/LICENSE) and [third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.24.3/ThirdPartyNotices.txt)
+
+---
+
+## 7. Custom wake word assets
+
+- **TensorFlow.js 4.22.0**, Copyright 2024 Google LLC — [Apache License 2.0](https://github.com/tensorflow/tfjs/blob/master/LICENSE). The browser worker loads the unmodified `@tensorflow/tfjs` distribution from the device.
+- **openWakeWord v0.5.1**, David Scripka and contributors — [release assets](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1). Echo Muse bundles `melspectrogram.onnx` and `embedding_model.onnx` unchanged for feature extraction. The [upstream license section](https://github.com/dscripka/openWakeWord#license) lists [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for pretrained models. The [specific terms for these two files](https://github.com/dscripka/openWakeWord/issues/348) are under discussion. Do not assume commercial redistribution rights. The classifier is trained locally on the user's examples.

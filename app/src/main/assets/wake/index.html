@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Echo Muse · ウェイクワード</title>
+  <link rel="stylesheet" href="/wake.css">
+  <script defer src="/wake.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+        <rect width="40" height="40" rx="13" fill="#133e43"/>
+        <path d="M8 18v4m6-10v16m6-21v26m6-20v14m6-10v6" stroke="#9af4e3" stroke-width="3.3" stroke-linecap="round"/>
+      </svg>
+      Echo Muse
+    </div>
+    <span class="device">Echo Show 5</span>
+  </header>
+  <main>
+    <nav aria-label="Steps">
+      <ol>
+        <li data-en="Connect">接続</li><li data-en="Train">学習</li>
+        <li data-en="Transfer">転送</li><li data-en="Test">テスト</li>
+      </ol>
+    </nav>
+    <article>
+      <div class="wave" aria-hidden="true"></div>
+      <section id="connect">
+        <h1 data-en="Set up your wake word">ウェイクワードを作成</h1>
+        <p data-en="Train on this computer using the voice features registered on your Echo Show. No audio recordings are transferred.">声の特徴をこのPCで学習します。録音した音声は転送されません。</p>
+        <aside data-en="Use a trusted home network. This local HTTP connection is not encrypted.">信頼できる自宅のWi-Fiでご利用ください。端末とのHTTP通信は暗号化されません。</aside>
+        <button id="request" data-en="Connect to Echo Show">Echo Show に接続</button>
+      </section>
+      <section id="approve" hidden>
+        <h1 data-en="Check the connection code">接続コードを確認</h1>
+        <output id="code"></output>
+        <p data-en="If the same code appears on your Echo Show, tap Allow there.">Echo Show に同じ番号が表示されたら、端末で「許可」をタップしてください。</p>
+      </section>
+      <section id="setup" hidden>
+        <h1 data-en="Train your wake word">ウェイクワードを学習</h1>
+        <form autocomplete="off" spellcheck="false">
+          <label for="model-name" data-en="Model name (optional)">モデル名（変更は任意）</label>
+          <input id="model-name" maxlength="40" aria-describedby="name-help">
+          <p class="small" id="name-help" data-en="This name appears on your Echo Show. Leave it blank to keep the current name.">Echo Show に表示する名前です。空欄にすると現在の名前を使います。</p>
+          <div class="row heading">
+            <span data-en="Member">登録番号</span><span data-en="Alias (optional)">別名（任意）</span><span data-en="Clips">登録数</span>
+          </div>
+          <div id="people"></div>
+          <p class="small" id="noise"></p>
+          <button data-en="Start training">学習を開始</button>
+        </form>
+      </section>
+      <section id="working" hidden>
+        <h1 data-en="Training on this computer">このPCで学習中</h1>
+        <p data-en="Keep this tab and the connection screen on Echo Show open.">このタブと Echo Show の接続画面を開いたままお待ちください。</p>
+        <progress value="0" max="100"></progress>
+        <output id="percent">0%</output>
+      </section>
+      <section id="review" hidden>
+        <h1 data-en="Review the results">学習結果を確認</h1>
+        <h2 id="name"></h2>
+        <div id="results"></div>
+        <p id="details" class="small"></p>
+        <aside id="warning" hidden data-en="Some examples were missed or triggered by mistake. Check the recordings before use.">聞き逃しや誤検出がありました。登録した内容や端末での反応を確認してください。</aside>
+        <div class="actions">
+          <button id="edit" class="secondary" data-en="Edit">編集に戻る</button>
+          <button id="send" data-en="Transfer to Echo Show">Echo Show に転送</button>
+        </div>
+      </section>
+      <section id="done" hidden>
+        <h1 data-en="Test on your Echo Show">Echo Show でテスト</h1>
+        <p data-en="Transfer complete. On the device, test the wake word and check for false triggers. When both tests pass, tap Apply to save the names and training results. You can close this tab.">転送しました。端末で「呼び名をテスト」と「誤検知をテスト」の両方に合格し、「適用」を押すと名前と学習結果が反映されます。このタブは閉じて構いません。</p>
+      </section>
+      <section id="error" hidden>
+        <h1 data-en="Could not continue">操作を続けられません</h1>
+        <p role="alert" id="message"></p>
+        <button id="retry" data-en="Try again">もう一度試す</button>
+      </section>
+    </article>
+    <footer data-en="Processed locally · No cloud connection">家庭内LANで完結　·　クラウド送信なし</footer>
+  </main>
+</body>
+</html>

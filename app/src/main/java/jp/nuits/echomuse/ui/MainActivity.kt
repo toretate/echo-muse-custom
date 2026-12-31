@@ -323,6 +323,8 @@ class MainActivity : Activity() {
     private lateinit var tokenStatus: TextView
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
+    private lateinit var wakeName: TextView
+    private lateinit var familyPanel: FamilyWakePanel
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
@@ -472,7 +474,8 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
-            if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
+            if (familyPanel.visibility == View.VISIBLE) familyPanel.goBack()
+            else if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -498,6 +501,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        familyPanel.exit()
         if (EchoMuseRuntime.state.value.wakeTuning) EchoMuseRuntime.endWakeTuning()
         EchoMuseRuntime.commandPermissions.openSettings = null
         resumed = false
@@ -564,10 +568,12 @@ class MainActivity : Activity() {
         suspendedPanel = buildSuspendedLayout()
         settingsList = buildSettingsList()
         tuning = WakeTuning()
+        familyPanel = FamilyWakePanel(this, uiScope)
         settingsOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
+            addView(familyPanel, MATCH_PARENT, MATCH_PARENT)
         }
 
         perimeterView = PerimeterFrameView(this)
@@ -948,7 +954,7 @@ class MainActivity : Activity() {
         }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
         fun group(title: Int, image: Int, y: Int): FrameLayout {
             val panel = settingsPanel()
-            panel.place(label(getString(title), 24, true).apply {
+            panel.place(label(getString(title), if (title == R.string.settings_group_wake) 21 else 24, true).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(mint)
                 icon(image, 32, mint)
@@ -996,7 +1002,13 @@ class MainActivity : Activity() {
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
+        val listening = wake.row(R.string.settings_row_wake, 0)
+        wakeName = listening.option("") { familyPanel.open() }.apply {
+            maxWidth = 298
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        listening.addView(wakeSwitch, LinearLayout.LayoutParams(80, 56).apply { marginStart = 24 })
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
@@ -1011,7 +1023,8 @@ class MainActivity : Activity() {
         }
         sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 48)
         sensitivityRow.setOnClickListener {
-            if (!EchoMuseRuntime.beginWakeTuning()) {
+            if (EchoMuseRuntime.state.value.customWakeName != null) familyPanel.open(adjust = true)
+            else if (!EchoMuseRuntime.beginWakeTuning()) {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
@@ -1381,6 +1394,7 @@ class MainActivity : Activity() {
     private fun renderState(st: EchoMuseUiState) {
         val stage = st.effectiveStage
         if (stage != ScreenStage.STANDBY || !st.isPaired) {
+            familyPanel.exit()
             chatDialog?.dismiss()
             settingsOverlay.visibility = View.GONE
             if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
@@ -1668,6 +1682,13 @@ class MainActivity : Activity() {
 
     private fun renderSettings(st: EchoMuseUiState) {
         settingsList.visibility = if (st.wakeTuning) View.GONE else View.VISIBLE
+        if (familyPanel.visibility == View.VISIBLE) {
+            if (st.wakeTuning) {
+                familyPanel.render(st.wakeTest)
+                return
+            }
+            familyPanel.exit()
+        }
         if (st.wakeTuning) {
             tuning.render(st)
             return
@@ -1681,9 +1702,14 @@ class MainActivity : Activity() {
         }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
+        wakeSwitch.isEnabled = !st.wakeDataError
+        wakeName.text = if (st.wakeDataError) getString(R.string.wake_data_error)
+            else getString(R.string.wake_choice, st.customWakeName ?: getString(R.string.wake_default))
+        wakeName.isEnabled = st.wakeWordEnabled || st.wakeDataError
+        wakeName.alpha = if (wakeName.isEnabled) 1f else 0.45f
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
-        sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }
+        sensitivityValue.text = presets[st.wakeThreshold]?.takeIf { st.customWakeName == null }?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         callLimitButton.text = getString(R.string.call_limit_value, st.callLimitMinutes)
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }

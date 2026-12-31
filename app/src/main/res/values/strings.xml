@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">Echo Muse</string>
     <string name="notif_channel_name">Echo Muse Resident Service</string>
-    <string name="notif_channel_desc">Maintains Hey Muse wake-word listening and Muse connection</string>
+    <string name="notif_channel_desc">Maintains wake-word listening and Muse connection</string>
     <string name="notif_content_text">Muse smart display standing by</string>
 
     <string name="chat_side_label">Side chat</string>
@@ -72,7 +72,7 @@
     <string name="cd_talk_with_muse">Talk with Muse</string>
     <string name="cd_back_to_standby">Back to standby</string>
     <string name="cd_close">Close</string>
-    <string name="cd_wake_listening">Hey Muse voice standby</string>
+    <string name="cd_wake_listening">Wake-word listening</string>
     <string name="cd_mic_off">Mic OFF</string>
     <string name="cd_mic_on">Mic ON</string>
 
@@ -117,7 +117,7 @@
     <string name="settings_row_wake">Wake by voice</string>
     <string name="settings_row_sensitivity">Adjust sensitivity</string>
     <string name="settings_group_chat">Conversation</string>
-    <string name="settings_group_wake">Hey Muse</string>
+    <string name="settings_group_wake">Wake word</string>
     <string name="settings_group_link">Connection</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
     <string name="tune_title">Hey Muse sensitivity</string>
@@ -200,5 +200,5 @@
     <string name="setup_step3_status">Node ID: %1$s\nStatus: %2$s</string>
     <string name="setup_step3_start">Start Smart Display ▶</string>
     <string name="setup_step3_help_title">How to use</string>
-    <string name="setup_step3_help_body">• Say \"Hey Muse\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+    <string name="setup_step3_help_body">• Say your wake word (\"Hey Muse\" by default) or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 </resources>

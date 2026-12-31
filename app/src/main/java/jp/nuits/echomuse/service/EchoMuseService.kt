@@ -84,6 +84,8 @@ import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
+import jp.nuits.echomuse.wake.FamilyWake
+import jp.nuits.echomuse.wake.WakeStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
@@ -283,12 +285,15 @@ object EchoMuseRuntime {
     )
     private val preRollBuffer = PreRollFrameBuffer()
     private val wakeCalls = WakeCallGuard()
+    internal lateinit var familyWake: FamilyWake
+        private set
 
     private val capture = AudioCaptureLoop(
         scope = scope,
         _state = _state,
         preRollBuffer = preRollBuffer,
         wakeCalls = wakeCalls,
+        familyWake = { familyWake },
         isCallActive = { isCallActive },
         canListen = { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
         muteCallInput = { captureStart, now ->
@@ -313,14 +318,14 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local Hey Muse wake-word detection.
+A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word detection.
 
 - Supports hands-free realtime voice conversations and live captions on screen.
 - Echo Muse can start realtime voice and video calls in side chats. The first text message creates the chat. Echo Muse then targets it by thread ID when starting a call. Users do not need to supply IDs. Never speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
-- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "Hey Muse" or tap to start the next one. The selection persists. History is not copied.
+- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say their configured wake word or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `display.draw_file` and `display.clear_image` to show or clear a PNG or JPEG from the Muse VM during a voice or video call.
@@ -333,14 +338,18 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         val ctx = context.applicationContext
         synchronized(this) {
             if (appContext == null) {
+                familyWake = FamilyWake(WakeStore(File(ctx.noBackupFilesDir, "family-wake.json"))) { name ->
+                    ctx.assets.open("wake/$name").use { it.readBytes() }
+                }
                 appContext = ctx
                 val prefs = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
-                val threshold = prefs.getInt("threshold", WakeTest.DEFAULT)
-                    .coerceIn(WakeTest.MIN_THRESHOLD, WakeTest.MAX_THRESHOLD)
                 val wakeEnabled = prefs.getBoolean("enabled", true)
                 val minutes = ctx.getSharedPreferences("call", Context.MODE_PRIVATE)
                     .getInt("limitMinutes", _state.value.callLimitMinutes)
-                _state.update { it.copy(wakeThreshold = threshold, wakeWordEnabled = wakeEnabled, callLimitMinutes = minutes) }
+                _state.update { it.copy(wakeWordEnabled = wakeEnabled, callLimitMinutes = minutes) }
+                if (familyWake.store.loadFailed) {
+                    _state.update { it.copy(wakeDataError = true, wakeWordEnabled = false) }
+                } else refreshFamilySettings()
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -594,6 +603,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
+        if (_state.value.wakeDataError) return
         appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)
             ?.edit()?.putBoolean("enabled", enabled)?.apply()
         if (enabled) pendingEndCalls.resumeListening()
@@ -616,7 +626,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun beginWakeTuning(): Boolean = synchronized(callLock) {
         val state = _state.value
-        if (isCallActive || !state.wakeWordEnabled || state.effectiveStage != ScreenStage.STANDBY) {
+        if (isCallActive || (!state.wakeWordEnabled && !state.wakeDataError) || state.effectiveStage != ScreenStage.STANDBY) {
             return false
         }
         _state.update {
@@ -631,9 +641,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         true
     }
 
-    fun startWakeTest(threshold: Int) {
+    fun startWakeTest(threshold: Int, kind: WakeTest.Kind = WakeTest.Kind.STANDARD) {
         val request = WakeTest(
-            threshold = threshold.coerceIn(WakeTest.MIN_THRESHOLD, WakeTest.MAX_THRESHOLD),
+            kind = kind,
+            threshold = if (kind == WakeTest.Kind.STANDARD) {
+                threshold.coerceIn(WakeTest.MIN_THRESHOLD, WakeTest.MAX_THRESHOLD)
+            } else threshold.coerceIn(5, 99),
             startedAtElapsedMs = SystemClock.elapsedRealtime(),
         )
         synchronized(callLock) {
@@ -667,6 +680,38 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
             wakeCalls.reset()
         }
+    }
+
+    internal fun refreshFamilySettings() {
+        val library = familyWake.store.library
+        val active = library.active
+        val context = checkNotNull(appContext)
+        val prefs = context.getSharedPreferences("wake", Context.MODE_PRIVATE)
+        val label = active?.let { library.modelLabel(it.number, context.getString(R.string.wake_default)) }
+        val cutoff = active?.threshold ?: prefs.getInt("threshold", WakeTest.DEFAULT)
+            .coerceIn(WakeTest.MIN_THRESHOLD, WakeTest.MAX_THRESHOLD)
+        synchronized(callLock) {
+            _state.update {
+                it.copy(
+                    customWakeName = label,
+                    wakeThreshold = cutoff,
+                    wakeWordEnabled = if (it.wakeDataError) prefs.getBoolean("enabled", true) else it.wakeWordEnabled,
+                    wakeDataError = false,
+                )
+            }
+            wakeCalls.reset()
+        }
+    }
+
+    internal fun clearFamilyTest() {
+        familyWake.trial = null
+        familyWake.recording.getAndSet(null)?.result?.cancel()
+        clearWakeMeasurement()
+        wakeCalls.reset()
+    }
+
+    internal fun clearWakeMeasurement() {
+        _state.update { it.copy(wakeTest = null, wakeTestSettling = false) }
     }
 
     fun toggleNightDim() {
@@ -1956,7 +2001,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             ) { museImageDisplay.clear() },
             Command(
                 name = "echomuse.health",
-                description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and Hey Muse wake-word status on Echo Show 5.",
+                description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
             ) { params -> invokeGuarded("echomuse.health", params) },
             Command(
                 name = "display.card",
