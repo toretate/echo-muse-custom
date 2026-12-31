@@ -46,6 +46,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.audio.EarconPlayer
+import jp.nuits.echomuse.audio.KomeNotificationWavPlayer
+import jp.nuits.echomuse.audio.KomeTtsWebEngine
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidPcm24kTrack
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -118,6 +120,7 @@ object EchoMuseRuntime {
     private val commandSlots = CommandSlots()
     private var soundPlayer: SoundPlayer? = null
     internal var soundPlayerFactory: () -> SoundPlayer = ::AndroidSoundPlayer
+    @Volatile private var komeTtsEngine: KomeTtsWebEngine? = null
     private val museImageDisplay = MuseImageDisplay(
         cacheDir = { appContext?.cacheDir },
         pairingIsCurrent = { owner -> store?.matchesPairing(owner) == true },
@@ -129,6 +132,7 @@ object EchoMuseRuntime {
     private val nextControlSessionSeq = AtomicLong(0L)
     private val externalNotificationSeq = AtomicLong(0L)
     private val externalNotificationMutex = Mutex()
+    private val externalNotificationTtsMutex = Mutex()
     private data class OwnedControlSession(
         val ownerKey: String,
         val session: LinkSession,
@@ -346,13 +350,38 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         ensureBackgroundLoops()
     }
 
+    internal fun attachKomeTtsEngine(engine: KomeTtsWebEngine?) {
+        komeTtsEngine = engine
+    }
+
     internal fun showExternalNotification(source: String, message: String): Boolean {
         if (source != "Codex" && source != "agy") return false
         val safeMessage = sanitizeDisplayText(message).trim().take(100)
         if (safeMessage.isEmpty()) return false
         _state.update { it.copy(pinnedNotice = "$source: $safeMessage") }
+        komeTtsEngine?.let { engine ->
+            val speechSource = if (source == "Codex") "コーデックス" else "エージー"
+            scope.launch {
+                externalNotificationTtsMutex.withLock {
+                    try {
+                        if (isCallActive || isMediaMuted()) return@withLock
+                        val wav = engine.synthesize("$speechSource。$safeMessage")
+                        if (isCallActive || isMediaMuted()) return@withLock
+                        val playedMs = KomeNotificationWavPlayer.play(wav) {
+                            isCallActive || isMediaMuted()
+                        }
+                        Log.i(TAG, "Kome notification audio played (${playedMs}ms)")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Kome notification audio unavailable (${e.javaClass.simpleName})")
+                    }
+                }
+            }
+        }
         return true
     }
+
     internal fun sendExternalNotification(source: String, message: String): Boolean {
         if (source != "Codex" && source != "agy") return false
         val safeMessage = sanitizeDisplayText(message).trim().take(100)

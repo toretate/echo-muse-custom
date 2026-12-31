@@ -56,6 +56,8 @@ Set-Content -LiteralPath C:\echo-muse\local.properties -Value 'sdk.dir=C:\\andro
 
 ### 2. Test, build, and install on the device
 
+For optional offline speech in Codex and agy notifications, run [the Kome-TTS setup script](#optional-offline-speech) before building. The default build displays text only.
+
 Run the unit tests and lint, and build the APK.
 
 ```powershell
@@ -98,13 +100,26 @@ Echo Muse can show short status text locally or send it through its existing pai
 .\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE
 ```
 
-
 Use `-ViaMuse` to also post the short status to the Muse main chat through the Echo's existing Gadget session. The standby notice line shows the status immediately and replaces it with Muse's short reply when one arrives. This sends only the supplied notification text and Muse's reply through the Muse service; it does not upload Codex transcripts or SDK tokens. It does not need another Linux Gadget or pairing.
 
 ```powershell
 .\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE -ViaMuse
 ```
 
+#### Optional offline speech
+
+From the repository root, run the setup script once, then build and install the new APK.
+
+```powershell
+.\scripts\setup-kome-tts.ps1
+.\gradlew.bat :app:assembleDebug
+```
+
+Setup downloads the runtime, models and notices into the Git-ignored `downloads/kome-tts/` directory. It checks SHA-256 and reuses verified files. Gradle checks them again before packaging and never downloads Kome-TTS. If a file is missing or corrupt, rerun setup. To return to text only, rename or remove that directory and rebuild. See [sources and licenses](third_party/kome-tts/README.md).
+
+Echo speaks the original Japanese notification offline in a hidden WebView using the “感情たっぷり” settings (95% speed, 170% accent, 0.3-second gaps). Muse replies stay silent. Voice calls and muted media suppress speech. Names and English text may be misread.
+
+#### Codex hooks
 
 Codex can call `scripts/codex-notify.ps1` from its global `notify` setting for `agent-turn-complete` events. Project-local Codex settings do not install that global notification command. Add this command to the user-level Codex `config.toml`, replacing the placeholder with the executable and arguments from the existing `notify` command so the existing notification still runs:
 

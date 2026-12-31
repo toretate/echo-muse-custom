@@ -52,6 +52,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.BuildConfig
+import jp.nuits.echomuse.audio.KomeTtsWebEngine
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
 import jp.nuits.muse.protocol.CommandFailure
@@ -300,6 +302,7 @@ class MainActivity : Activity() {
     private var imagePreviewOpen = false
     private lateinit var callAvatarVideo: TextureView
     private var clipPlayer: MediaPlayer? = null
+    private var komeTtsEngine: KomeTtsWebEngine? = null
     private var clipTarget: TextureView? = null
     private var playingClip: File? = null
     private var playingAssets: AvatarAssets? = null
@@ -351,6 +354,18 @@ class MainActivity : Activity() {
         EchoMuseService.start(this)
 
         buildLayout()
+        if (BuildConfig.KOME_TTS_ENABLED) {
+            komeTtsEngine = KomeTtsWebEngine(this).also { engine ->
+                engine.view.apply {
+                    alpha = 0f
+                    isClickable = false
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                rootFrame.addView(engine.view, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
+                EchoMuseRuntime.attachKomeTtsEngine(engine)
+            }
+        }
         applyImmersiveFullscreen()
         window.decorView.post { applyImmersiveFullscreen() }
         requestRuntimePermissionsIfNeeded()
@@ -493,6 +508,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         releaseClip()
+        komeTtsEngine?.let {
+            EchoMuseRuntime.attachKomeTtsEngine(null)
+            it.close()
+        }
+        komeTtsEngine = null
         EchoMuseRuntime.attachVideoSurface(null)
         callLiveSurface?.release()
         callLiveSurface = null
