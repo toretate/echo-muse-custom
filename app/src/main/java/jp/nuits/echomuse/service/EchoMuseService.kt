@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import android.widget.Toast
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -45,6 +46,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.audio.EarconPlayer
+import jp.nuits.echomuse.audio.KomeNotificationWavPlayer
+import jp.nuits.echomuse.audio.KomeTtsWebEngine
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidPcm24kTrack
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -76,6 +79,7 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.SavedPairingState
 import jp.nuits.muse.protocol.ServerHosts
+import jp.nuits.muse.protocol.chat
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
@@ -116,9 +120,19 @@ object EchoMuseRuntime {
     private val commandSlots = CommandSlots()
     private var soundPlayer: SoundPlayer? = null
     internal var soundPlayerFactory: () -> SoundPlayer = ::AndroidSoundPlayer
+    @Volatile private var komeTtsEngine: KomeTtsWebEngine? = null
+    private val museImageDisplay = MuseImageDisplay(
+        cacheDir = { appContext?.cacheDir },
+        pairingIsCurrent = { owner -> store?.matchesPairing(owner) == true },
+        callIsActiveFor = { owner -> isCallActive && activeCallOwnerKey == owner },
+        onImageChanged = { path -> _state.update { it.copy(displayImagePath = path) } },
+    )
     private var bleServer: AndroidBlePairingServer? = null
     private var pairingCountdownJob: Job? = null
     private val nextControlSessionSeq = AtomicLong(0L)
+    private val externalNotificationSeq = AtomicLong(0L)
+    private val externalNotificationMutex = Mutex()
+    private val externalNotificationTtsMutex = Mutex()
     private data class OwnedControlSession(
         val ownerKey: String,
         val session: LinkSession,
@@ -309,6 +323,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "Hey Muse" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
+- Supports `display.draw_file` and `display.clear_image` to show or clear a PNG or JPEG from the Muse VM during a voice or video call.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
@@ -333,6 +348,82 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
         refreshStateFromDisk()
         ensureBackgroundLoops()
+    }
+
+    internal fun attachKomeTtsEngine(engine: KomeTtsWebEngine?) {
+        komeTtsEngine = engine
+    }
+
+    internal fun showExternalNotification(source: String, message: String): Boolean {
+        if (source != "Codex" && source != "agy") return false
+        val safeMessage = sanitizeDisplayText(message).trim().take(100)
+        if (safeMessage.isEmpty()) return false
+        _state.update { it.copy(pinnedNotice = "$source: $safeMessage") }
+        komeTtsEngine?.let { engine ->
+            val speechSource = if (source == "Codex") "コーデックス" else "エージー"
+            scope.launch {
+                externalNotificationTtsMutex.withLock {
+                    try {
+                        if (isCallActive || isMediaMuted()) return@withLock
+                        val wav = engine.synthesize("$speechSource。$safeMessage")
+                        if (isCallActive || isMediaMuted()) return@withLock
+                        val playedMs = KomeNotificationWavPlayer.play(wav) {
+                            isCallActive || isMediaMuted()
+                        }
+                        Log.i(TAG, "Kome notification audio played (${playedMs}ms)")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Kome notification audio unavailable (${e.javaClass.simpleName})")
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    internal fun sendExternalNotification(source: String, message: String): Boolean {
+        if (source != "Codex" && source != "agy") return false
+        val safeMessage = sanitizeDisplayText(message).trim().take(100)
+        if (safeMessage.isEmpty() || isCallActive) return false
+        val link = activeControlLink.get() ?: return false
+        val st = store ?: return false
+        if (!link.session.isReadyAndOpen || !st.matchesPairing(link.ownerKey)) return false
+
+        val sequence = externalNotificationSeq.incrementAndGet()
+        val notice = "$source: $safeMessage"
+        _state.update { current ->
+            if (current.pairedOwnerKey == link.ownerKey) current.copy(pinnedNotice = notice) else current
+        }
+        scope.launch {
+            try {
+                externalNotificationMutex.withLock {
+                    if (isCallActive || activeControlLink.get() !== link || !link.session.isReadyAndOpen ||
+                        !st.matchesPairing(link.ownerKey)
+                    ) return@withLock
+                    val reply = link.session.chat(
+                        "$notice\nこの通知内容をユーザーに短く伝える返答をしてください。",
+                        sessionId = null,
+                    )
+                        .asReversed()
+                        .firstOrNull { it.text.isNotBlank() }
+                    val answer = reply?.text
+                        ?.let(::sanitizeDisplayText)?.trim()?.take(72)
+                    if (externalNotificationSeq.get() == sequence && activeControlLink.get() === link) {
+                        _state.update { current ->
+                            if (current.pairedOwnerKey == link.ownerKey) {
+                                current.copy(pinnedNotice = if (answer.isNullOrEmpty()) notice else "$notice · Muse: $answer")
+                            } else current
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the original notice visible; chat sends are not retried here.
+            }
+        }
+        return true
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
@@ -1261,6 +1352,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         preRollBuffer.reset()
         wakeCalls.reset()
         h264Decoder.resetSession()
+        museImageDisplay.clear()
         _state.update {
             it.copy(
                 callPhase = CallPhase.IDLE,
@@ -1850,6 +1942,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         return listOf(
             session.soundPlayCommand(player),
             Command(
+                name = "display.draw_file",
+                description = "During an Echo Muse call, show a PNG or JPEG saved directly inside the Muse VM workspace. If an image is available, use workspace/echo-muse-display.png as the default path and call this command with that path. Never ask the user to provide a VM filename or storage path. The user can tap the image to enlarge it. Files must be 2 MiB or smaller.",
+                timeoutMs = 20_000,
+                required = mapOf(
+                    "path" to Parameter(JsonType.STRING, "Relative path to a PNG or JPEG directly inside the Muse VM workspace, e.g. workspace/echo-muse-display.png."),
+                ),
+            ) { params -> museImageDisplay.drawFile(session, ownerKey, params.getString("path")) },
+            Command(
+                name = "display.clear_image",
+                description = "During an Echo Muse call, clear the image from the display and restore the Muse avatar.",
+                timeoutMs = 5_000,
+            ) { museImageDisplay.clear() },
+            Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and Hey Muse wake-word status on Echo Show 5.",
             ) { params -> invokeGuarded("echomuse.health", params) },
@@ -1996,6 +2101,8 @@ class AdminCommandReceiver : BroadcastReceiver() {
         const val ACTION_START_CALL = "jp.nuits.echomuse.ACTION_START_CALL"
         const val ACTION_HANGUP = "jp.nuits.echomuse.ACTION_HANGUP"
         const val ACTION_TOGGLE_WAKEWORD = "jp.nuits.echomuse.ACTION_TOGGLE_WAKEWORD"
+        const val ACTION_SHOW_EXTERNAL_NOTIFICATION = "jp.nuits.echomuse.ACTION_SHOW_EXTERNAL_NOTIFICATION"
+        const val ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE = "jp.nuits.echomuse.ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE"
 
         internal fun startCall(intent: Intent, start: (String?) -> Boolean): Boolean {
             if (!intent.hasExtra("thread_id")) return start(null)
@@ -2008,6 +2115,33 @@ class AdminCommandReceiver : BroadcastReceiver() {
         val act = intent?.action ?: return
         EchoMuseRuntime.initialize(context)
         when (act) {
+            ACTION_SHOW_EXTERNAL_NOTIFICATION -> {
+                val source = intent.getStringExtra("source")?.takeIf { it == "Codex" || it == "agy" }
+                val message = intent.getStringExtra("message")
+                    ?.let(::sanitizeDisplayText)?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+                val accepted = source != null && message != null
+                if (accepted) {
+                    EchoMuseRuntime.showExternalNotification(source!!, message!!)
+                    Toast.makeText(context, "$source: $message", Toast.LENGTH_LONG).show()
+                }
+                resultCode = if (accepted) 0 else 1
+                resultData = if (accepted) "OK" else "ERROR: invalid notification"
+            }
+            ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE -> {
+                val source = intent.getStringExtra("source")?.takeIf { it == "Codex" || it == "agy" }
+                val message = intent.getStringExtra("message")
+                    ?.let(::sanitizeDisplayText)?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+                val accepted = source != null && message != null
+                if (accepted) EchoMuseRuntime.showExternalNotification(source!!, message!!)
+                val sentToMuse = accepted && EchoMuseRuntime.sendExternalNotification(source!!, message!!)
+                if (accepted && !sentToMuse) Toast.makeText(context, "$source: $message", Toast.LENGTH_LONG).show()
+                resultCode = if (accepted) 0 else 1
+                resultData = when {
+                    sentToMuse -> "OK: queued for Muse"
+                    accepted -> "OK: local notification"
+                    else -> "ERROR: invalid notification"
+                }
+            }
             ACTION_SET_TOKEN -> {
                 val tok = intent.getStringExtra("token") ?: ""
                 val res = EchoMuseRuntime.setSdkToken(tok)
