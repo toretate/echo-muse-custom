@@ -90,6 +90,8 @@
     <string name="call_jump_latest">↓ 最新へ</string>
     <string name="call_barge_in">割り込む</string>
     <string name="call_hangup">終了</string>
+    <string name="call_image_open">タップして画像を拡大</string>
+    <string name="call_image_close">画像を閉じる</string>
     <string name="call_mode_voice">音声通話</string>
     <string name="call_mode_video_live">映像通話  •  LIVE</string>
     <string name="call_mode_video">映像通話</string>

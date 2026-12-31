@@ -15,7 +15,7 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 | Path | Role |
 | --- | --- |
 | `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
-| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
+| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and device commands for volume, brightness, media playback, display cards, call images (`display.draw_file` and `display.clear_image`), device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal frame around all four edges plus a two-column layout, burn-in prevention motion, and night dimming mode) |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
@@ -56,6 +56,8 @@ Set-Content -LiteralPath C:\echo-muse\local.properties -Value 'sdk.dir=C:\\andro
 
 ### 2. Test, build, and install on the device
 
+For optional offline speech in Codex and agy notifications, run [the Kome-TTS setup script](#optional-offline-speech) before building. The default build displays text only.
+
 Run the unit tests and lint, and build the APK.
 
 ```powershell
@@ -87,6 +89,56 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-sdk-token.ps1 mgst_xx
 4. Go to **Settings > Devices > + (Add Device)**, select the **`MuseGadgetXXXXXX`** name shown on the Echo Show 5 screen, and choose your current Wi-Fi connection when prompted to finish.
 
 After pairing, the device switches to the standby clock screen. Just say **"Hey Muse"** or tap **"Tap to talk"** on the screen to start a real-time voice conversation. We also recommend completing **STEP 3 (register for update notifications)** below once, so that Muse can notify you of important communication updates.
+
+During a voice or video call, ask Muse in ordinary words to show an image or diagram, such as “この話を図にして画面に出して”. The image must be available in Muse's VM workspace. Echo Muse displays it over the avatar. Tap the image to enlarge it. Ask Muse to clear the image, or end the call to restore the avatar. Files are limited to 2 MiB, 4096 pixels per side, and 8 megapixels. This feature displays images from Muse's VM and does not receive photos from your phone.
+
+### Codex and agy status notifications
+
+Echo Muse can show short status text locally or send it through its existing paired Gadget session. To test the local Android toast from the workspace root:
+
+```powershell
+.\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE
+```
+
+Use `-ViaMuse` to also post the short status to the Muse main chat through the Echo's existing Gadget session. The standby notice line shows the status immediately and replaces it with Muse's short reply when one arrives. This sends only the supplied notification text and Muse's reply through the Muse service; it does not upload Codex transcripts or SDK tokens. It does not need another Linux Gadget or pairing.
+
+```powershell
+.\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE -ViaMuse
+```
+
+#### Optional offline speech
+
+From the repository root, run the setup script once, then build and install the new APK.
+
+```powershell
+.\scripts\setup-kome-tts.ps1
+.\gradlew.bat :app:assembleDebug
+```
+
+Setup downloads the runtime, models and notices into the Git-ignored `downloads/kome-tts/` directory. It checks SHA-256 and reuses verified files. Gradle checks them again before packaging and never downloads Kome-TTS. If a file is missing or corrupt, rerun setup. To return to text only, rename or remove that directory and rebuild. See [sources and licenses](third_party/kome-tts/README.md).
+
+Echo speaks the original Japanese notification offline in a hidden WebView using the “感情たっぷり” settings (95% speed, 170% accent, 0.3-second gaps). Muse replies stay silent. Voice calls and muted media suppress speech. Names and English text may be misread.
+
+#### Codex hooks
+
+Codex can call `scripts/codex-notify.ps1` from its global `notify` setting for `agent-turn-complete` events. Project-local Codex settings do not install that global notification command. Add this command to the user-level Codex `config.toml`, replacing the placeholder with the executable and arguments from the existing `notify` command so the existing notification still runs:
+
+```toml
+notify = [
+  'pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+  'C:\workspace\workspace-win\echo-muse\upstream\scripts\codex-notify.ps1',
+  '-ForwardCommand', 'C:\path\to\existing-notifier.exe',
+  '-ForwardArgument', 'turn-ended'
+]
+```
+
+Use PowerShell 7 (`pwsh`) for this script. The adapter ignores events other than `agent-turn-complete` and keeps Codex running if ADB is unavailable. It forwards the existing Codex Computer Use notifier when `-ForwardCommand` and `-ForwardArgument turn-ended` are configured.
+
+The optional `scripts/codex-hook.ps1` also handles Codex `PermissionRequest`, `Stop`, `SubagentStop`, and `SessionEnd` hook events. The example at `docs/codex-hooks.json.example` registers the approval notification; merge it into the user-level `%USERPROFILE%\.codex\hooks.json` and review/trust it in Codex. Keep only `PermissionRequest` by default because the global `notify` command already reports turn completion.
+
+For agy, launch the CLI through `scripts/agy-with-notify.ps1`: from the workspace root, run `.\upstream\scripts\agy-with-notify.ps1 --version`; from this source directory, run `.\scripts\agy-with-notify.ps1 --version`. It forwards the CLI arguments and exit code, then sends a Gadget notification when the CLI exits. The wrapper needs exactly one online ADB device; when several devices are connected, use `notify-echo-muse.ps1 -Serial <serial>` to send a test directly. This wrapper reports process exit, so it does not notify for each turn in a CLI session that stays open.
+
+### Capture the Echo screen
 
 To capture the current Echo screen for debugging, run `.\scripts\capture-screen.ps1`. Pass `-Serial <serial>` when several devices are connected. The script saves a PNG in the ignored `diagnostics/` folder by default, or use `-OutputPath` to choose another location.
 
