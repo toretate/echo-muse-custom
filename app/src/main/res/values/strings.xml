@@ -91,6 +91,8 @@
     <string name="call_jump_latest">↓ Latest</string>
     <string name="call_barge_in">Interrupt</string>
     <string name="call_hangup">End</string>
+    <string name="call_image_open">Tap to enlarge image</string>
+    <string name="call_image_close">Close image preview</string>
     <string name="call_mode_voice">Voice call</string>
     <string name="call_mode_video_live">Video call  •  LIVE</string>
     <string name="call_mode_video">Video call</string>
