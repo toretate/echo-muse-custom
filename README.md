@@ -138,6 +138,18 @@ The optional `scripts/codex-hook.ps1` also handles Codex `PermissionRequest`, `S
 
 For agy, launch the CLI through `scripts/agy-with-notify.ps1`: from the workspace root, run `.\upstream\scripts\agy-with-notify.ps1 --version`; from this source directory, run `.\scripts\agy-with-notify.ps1 --version`. It forwards the CLI arguments and exit code, then sends a Gadget notification when the CLI exits. The wrapper needs exactly one online ADB device; when several devices are connected, use `notify-echo-muse.ps1 -Serial <serial>` to send a test directly. This wrapper reports process exit, so it does not notify for each turn in a CLI session that stays open.
 
+### Capture the Echo screen
+
+To capture the current Echo screen for debugging, run `.\scripts\capture-screen.ps1`. Pass `-Serial <serial>` when several devices are connected. The script saves a PNG in the ignored `diagnostics/` folder by default, or use `-OutputPath` to choose another location.
+
+The script also supports wireless ADB. Pair the workstation with the Echo once through Android's **Wireless debugging** settings, then pass the device's current connection address. `-ConnectAddress` runs `adb connect` and verifies that ADB can access the device:
+
+```powershell
+.\scripts\capture-screen.ps1 -ConnectAddress '<device-ip>:<connection-port>'
+```
+
+On Android 11, the pairing port and connection port can differ. Keep wireless debugging on a trusted network and do not expose the ADB port to the public internet.
+
 ## Updating an existing installation (adding or updating the communication SDK)
 
 Updates to the protocol implementation and native libraries (`libmuse_wakeword.so` / `libmuse_opus.so`), along with interoperability tests, are handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository. The developer verifies each version on a physical Echo Show 5 before its official release.
