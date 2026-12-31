@@ -282,6 +282,9 @@ class MainActivity : Activity() {
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callLiveVideoCover: View
     private lateinit var callAvatarImage: ImageView
+    private lateinit var callDisplayImage: ImageView
+    private lateinit var imagePreviewOverlay: FrameLayout
+    private lateinit var imagePreviewImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionTextView: TextView
@@ -292,6 +295,9 @@ class MainActivity : Activity() {
 
     private var loadedStillKey: String? = null
     private var loadedStillBitmap: Bitmap? = null
+    private var loadedDisplayImageKey: String? = null
+    private var loadedDisplayImageBitmap: Bitmap? = null
+    private var imagePreviewOpen = false
     private lateinit var callAvatarVideo: TextureView
     private var clipPlayer: MediaPlayer? = null
     private var clipTarget: TextureView? = null
@@ -786,6 +792,19 @@ class MainActivity : Activity() {
         callBodyFrame.place(callAvatarVideo, 19, 38, 382, 382)
         stageVisualizer = StageVisualizerView(context).apply { background = orb }
         callBodyFrame.addView(stageVisualizer, MATCH_PARENT, MATCH_PARENT)
+        callDisplayImage = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            contentDescription = getString(R.string.call_image_open)
+            setOnClickListener {
+                if (loadedDisplayImageBitmap != null) {
+                    imagePreviewOpen = true
+                    imagePreviewImage.setImageBitmap(loadedDisplayImageBitmap)
+                    imagePreviewOverlay.visibility = View.VISIBLE
+                }
+            }
+        }
+        callBodyFrame.place(callDisplayImage, 12, 12, 396, 396)
         callHeaderText = label("", 23, true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(mint)
@@ -843,6 +862,25 @@ class MainActivity : Activity() {
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
         place(hangup, 766, 382, 154, 64)
+        imagePreviewOverlay = FrameLayout(context).apply {
+            setBackgroundColor(0xF20B1123.toInt())
+            visibility = View.GONE
+            isClickable = true
+        }
+        imagePreviewImage = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        imagePreviewOverlay.place(imagePreviewImage, 18, 14, 924, 452)
+        imagePreviewOverlay.place(
+            roundButton(R.drawable.ic_close, getString(R.string.call_image_close)) {
+                imagePreviewOpen = false
+                imagePreviewOverlay.visibility = View.GONE
+                imagePreviewImage.setImageDrawable(null)
+            },
+            880, 16, 56, 56,
+        )
+        addView(imagePreviewOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     private fun buildSetupLayout() = FrameLayout(this).apply {
@@ -1456,6 +1494,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderCall(st: EchoMuseUiState) {
+        ensureDisplayImageLoaded(st.displayImagePath)
         callName.text = st.museName
         callMode.text = when {
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
@@ -1500,6 +1539,18 @@ class MainActivity : Activity() {
         val visualize = !live && !still && clip == null
         stageVisualizer.visibility = if (visualize) View.VISIBLE else View.GONE
         if (visualize) stageVisualizer.updateState(st.callPhase, st.micRms)
+        val hasDisplayImage = loadedDisplayImageBitmap != null && st.displayImagePath != null
+        callDisplayImage.visibility = if (hasDisplayImage) View.VISIBLE else View.GONE
+        callDisplayImage.setImageBitmap(if (hasDisplayImage) loadedDisplayImageBitmap else null)
+        callDisplayImage.contentDescription = getString(R.string.call_image_open)
+        if (!hasDisplayImage) {
+            imagePreviewOpen = false
+            imagePreviewOverlay.visibility = View.GONE
+            imagePreviewImage.setImageDrawable(null)
+        } else if (imagePreviewOpen) {
+            imagePreviewImage.setImageBitmap(loadedDisplayImageBitmap)
+            imagePreviewOverlay.visibility = View.VISIBLE
+        }
         val transcript = st.transcriptText.ifBlank {
             if (st.shouldShowListeningPrompt) getString(R.string.call_prompt_speak) else ""
         }
@@ -1623,6 +1674,35 @@ class MainActivity : Activity() {
     private fun stillCacheKey(assets: AvatarAssets): String? {
         val file = assets.stillFile?.takeIf { it.isFile } ?: return null
         return "${assets.ownerKey}|${file.absolutePath}|${assets.revision}|${assets.stillVersion}|${file.lastModified()}|${file.length()}"
+    }
+
+    private fun ensureDisplayImageLoaded(path: String?) {
+        val file = path?.let(::File)?.takeIf { it.isFile }
+        val key = file?.let { "${it.absolutePath}|${it.lastModified()}|${it.length()}" }
+        if (key == loadedDisplayImageKey) return
+        loadedDisplayImageKey = key
+        loadedDisplayImageBitmap = if (file == null) {
+            null
+        } else {
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                    bounds.outWidth.toLong() * bounds.outHeight > 8_000_000L
+                ) {
+                    null
+                } else {
+                    var sample = 1
+                    while (bounds.outWidth / sample > 960 || bounds.outHeight / sample > 452) sample *= 2
+                    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    })
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private fun ensureStillBitmapLoaded(assets: AvatarAssets) {

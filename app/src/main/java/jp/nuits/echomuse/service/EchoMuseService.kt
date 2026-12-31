@@ -116,6 +116,12 @@ object EchoMuseRuntime {
     private val commandSlots = CommandSlots()
     private var soundPlayer: SoundPlayer? = null
     internal var soundPlayerFactory: () -> SoundPlayer = ::AndroidSoundPlayer
+    private val museImageDisplay = MuseImageDisplay(
+        cacheDir = { appContext?.cacheDir },
+        pairingIsCurrent = { owner -> store?.matchesPairing(owner) == true },
+        callIsActiveFor = { owner -> isCallActive && activeCallOwnerKey == owner },
+        onImageChanged = { path -> _state.update { it.copy(displayImagePath = path) } },
+    )
     private var bleServer: AndroidBlePairingServer? = null
     private var pairingCountdownJob: Job? = null
     private val nextControlSessionSeq = AtomicLong(0L)
@@ -309,6 +315,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "Hey Muse" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
+- Supports `display.draw_file` and `display.clear_image` to show or clear a PNG or JPEG from the Muse VM during a voice or video call.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
@@ -1261,6 +1268,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         preRollBuffer.reset()
         wakeCalls.reset()
         h264Decoder.resetSession()
+        museImageDisplay.clear()
         _state.update {
             it.copy(
                 callPhase = CallPhase.IDLE,
@@ -1849,6 +1857,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
         return listOf(
             session.soundPlayCommand(player),
+            Command(
+                name = "display.draw_file",
+                description = "During an Echo Muse call, show a PNG or JPEG saved directly inside the Muse VM workspace. If an image is available, use workspace/echo-muse-display.png as the default path and call this command with that path. Never ask the user to provide a VM filename or storage path. The user can tap the image to enlarge it. Files must be 2 MiB or smaller.",
+                timeoutMs = 20_000,
+                required = mapOf(
+                    "path" to Parameter(JsonType.STRING, "Relative path to a PNG or JPEG directly inside the Muse VM workspace, e.g. workspace/echo-muse-display.png."),
+                ),
+            ) { params -> museImageDisplay.drawFile(session, ownerKey, params.getString("path")) },
+            Command(
+                name = "display.clear_image",
+                description = "During an Echo Muse call, clear the image from the display and restore the Muse avatar.",
+                timeoutMs = 5_000,
+            ) { museImageDisplay.clear() },
             Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and Hey Muse wake-word status on Echo Show 5.",
