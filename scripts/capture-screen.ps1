@@ -1,4 +1,5 @@
 param(
+    [string]$ConnectAddress,
     [string]$Serial,
     [string]$OutputPath,
     [string]$AdbPath
@@ -24,6 +25,29 @@ if ($AdbPath) {
     if (-not $adb) {
         throw 'adb.exe was not found. Set ANDROID_HOME or pass -AdbPath.'
     }
+}
+
+if ($ConnectAddress) {
+    if ($Serial) {
+        throw 'Use either -ConnectAddress or -Serial, not both.'
+    }
+    $portSeparator = $ConnectAddress.LastIndexOf(':')
+    [int]$port = 0
+    if ($portSeparator -le 0 -or
+        -not [int]::TryParse($ConnectAddress.Substring($portSeparator + 1), [ref]$port) -or
+        $port -lt 1 -or $port -gt 65535) {
+        throw 'ConnectAddress must be a host:port or [IPv6]:port address.'
+    }
+
+    $connectOutput = & $adb connect $ConnectAddress 2>&1
+    $connectExitCode = $LASTEXITCODE
+    $stateOutput = & $adb -s $ConnectAddress get-state 2>&1
+    $stateExitCode = $LASTEXITCODE
+    if ($connectExitCode -ne 0 -or $stateExitCode -ne 0 -or ($stateOutput -join '').Trim() -ne 'device') {
+        $detail = (@($connectOutput) + @($stateOutput) | ForEach-Object { $_.ToString().Trim() } | Where-Object { $_ }) -join ' '
+        throw "Could not connect to ADB device '$ConnectAddress'. Confirm that it is paired and reachable. $detail"
+    }
+    $Serial = $ConnectAddress
 }
 
 if (-not $Serial) {

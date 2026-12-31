@@ -90,6 +90,14 @@ After pairing, the device switches to the standby clock screen. Just say **"Hey 
 
 To capture the current Echo screen for debugging, run `.\scripts\capture-screen.ps1`. Pass `-Serial <serial>` when several devices are connected. The script saves a PNG in the ignored `diagnostics/` folder by default, or use `-OutputPath` to choose another location.
 
+The script also supports wireless ADB. Pair the workstation with the Echo once through Android's **Wireless debugging** settings, then pass the device's current connection address. `-ConnectAddress` runs `adb connect` and verifies that ADB can access the device:
+
+```powershell
+.\scripts\capture-screen.ps1 -ConnectAddress '<device-ip>:<connection-port>'
+```
+
+On Android 11, the pairing port and connection port can differ. Keep wireless debugging on a trusted network and do not expose the ADB port to the public internet.
+
 ## Updating an existing installation (adding or updating the communication SDK)
 
 Updates to the protocol implementation and native libraries (`libmuse_wakeword.so` / `libmuse_opus.so`), along with interoperability tests, are handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository. The developer verifies each version on a physical Echo Show 5 before its official release.
