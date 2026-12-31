@@ -3,6 +3,7 @@
 .gradle/
 build/
 app/build/
+/diagnostics/
 local.properties
 *.iml
 .idea/

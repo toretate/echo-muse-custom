@@ -88,6 +88,8 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-sdk-token.ps1 mgst_xx
 
 After pairing, the device switches to the standby clock screen. Just say **"Hey Muse"** or tap **"Tap to talk"** on the screen to start a real-time voice conversation. We also recommend completing **STEP 3 (register for update notifications)** below once, so that Muse can notify you of important communication updates.
 
+To capture the current Echo screen for debugging, run `.\scripts\capture-screen.ps1`. Pass `-Serial <serial>` when several devices are connected. The script saves a PNG in the ignored `diagnostics/` folder by default, or use `-OutputPath` to choose another location.
+
 ## Updating an existing installation (adding or updating the communication SDK)
 
 Updates to the protocol implementation and native libraries (`libmuse_wakeword.so` / `libmuse_opus.so`), along with interoperability tests, are handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository. The developer verifies each version on a physical Echo Show 5 before its official release.
