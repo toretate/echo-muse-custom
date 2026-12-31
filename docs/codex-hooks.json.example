@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -ExecutionPolicy Bypass -File \"C:\\workspace\\workspace-win\\echo-muse\\upstream\\scripts\\codex-hook.ps1\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

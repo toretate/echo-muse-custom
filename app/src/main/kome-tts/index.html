@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<script type="module">
+import { open } from "./mini.js";
+
+const SAMPLE_RATE = 24000;
+const GAP_SAMPLES = Math.round(SAMPLE_RATE * 0.3);
+const EXPRESSIVE_PRESET = { speed: 0.95, accent: 1.7 };
+const encoder = new TextEncoder();
+
+function toBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function loadBytes(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${path} failed (${response.status})`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function joinWithPresetGap(clips) {
+  const total = clips.reduce((samples, clip) => samples + clip.length, 0)
+    + GAP_SAMPLES * Math.max(0, clips.length - 1);
+  const joined = new Float32Array(total);
+  let offset = 0;
+  clips.forEach((clip, index) => {
+    joined.set(clip, offset);
+    offset += clip.length;
+    if (index < clips.length - 1) offset += GAP_SAMPLES;
+  });
+  return joined;
+}
+
+function wav(pcm) {
+  const bytes = new Uint8Array(44 + pcm.length * 2);
+  const view = new DataView(bytes.buffer);
+  const write = (offset, value) => bytes.set(encoder.encode(value), offset);
+  write(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  write(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, SAMPLE_RATE, true);
+  view.setUint32(28, SAMPLE_RATE * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, pcm.length * 2, true);
+  for (let index = 0; index < pcm.length; index++) {
+    const sample = Math.max(-1, Math.min(1, pcm[index]));
+    view.setInt16(44 + index * 2, sample * 32767, true);
+  }
+  return bytes;
+}
+
+try {
+  const [wasm, reader, voice] = await Promise.all([
+    loadBytes("./kome.wasm"),
+    loadBytes("./chibi-yomi-int4.gguf"),
+    loadBytes("./voice-30kb.lzma"),
+  ]);
+  const engine = await open(wasm);
+  engine.openReader(reader);
+  engine.openVoice(voice);
+
+  window.komeSpeak = (requestId, text) => {
+    try {
+      const clips = engine.sentences(String(text))
+        .map(sentence => engine.say(sentence, EXPRESSIVE_PRESET).pcm)
+        .filter(clip => clip.length > 0);
+      if (clips.length === 0) throw new Error("text could not be read");
+      window.KomeBridge.onAudio(requestId, toBase64(wav(joinWithPresetGap(clips))));
+    } catch (error) {
+      window.KomeBridge.onError(requestId, String(error).slice(0, 160));
+    }
+  };
+  window.KomeBridge.onReady();
+} catch (error) {
+  window.KomeBridge.onInitError(String(error).slice(0, 160));
+}
+</script>
+</body>
+</html>

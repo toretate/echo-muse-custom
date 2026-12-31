@@ -6,7 +6,11 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `display.clear_image`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+
+## Displaying an image during a call
+
+`display.draw_file` fetches a PNG or JPEG from the active Muse VM using the encrypted `LinkSession` and `/fs/raw/` endpoint. The file must be a direct child of the VM's `workspace/` directory. Paths are restricted to a simple ASCII filename with no subdirectories. The download is limited to 2 MiB and 15 seconds. Images are limited to 4096 pixels per side and 8 megapixels. Echo Muse stores the image in its private cache, scales it to the 960×480 display, and overlays it on the avatar during a voice or video call. Tapping it opens a full-screen preview. `display.clear_image` or ending the call deletes the cached file and restores the avatar.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)

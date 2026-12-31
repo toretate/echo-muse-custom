@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.security.MessageDigest
 
@@ -56,12 +57,47 @@ val prepareWakeAssets = tasks.register("prepareWakeAssets") {
     }
 }
 
-tasks.named("preBuild") { dependsOn(prepareWakeAssets) }
+val komeDir = rootProject.file("downloads/kome-tts")
+val withKomeTts = komeDir.isDirectory
+
+val komeAssets = layout.buildDirectory.dir("generated/komeAssets")
+val prepareKomeTts = tasks.register<Sync>("prepareKomeTts") {
+    val downloads = komeDir
+    val manifest = rootProject.file("third_party/kome-tts/manifest.json")
+    val entries = JsonSlurper().parse(manifest) as List<*>
+    val hashes = entries.associate { entry ->
+        val file = entry as Map<*, *>
+        (file["name"] as String) to (file["sha256"] as String)
+    }
+    inputs.file(manifest)
+    into(komeAssets)
+    into("kome-tts") {
+        from("src/main/kome-tts/index.html")
+        from(downloads) { include(hashes.keys) }
+    }
+    doFirst {
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        hashes.forEach { (name, expected) ->
+            val file = downloads.resolve(name)
+            check(file.isFile && sha256.digest(file.readBytes()).toHexString() == expected) {
+                "Missing or invalid Kome-TTS file: $name. Run scripts/setup-kome-tts.ps1 again."
+            }
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(prepareWakeAssets)
+    if (withKomeTts) dependsOn(prepareKomeTts)
+}
 
 android {
     namespace = "jp.nuits.echomuse"
     compileSdk = 35
-    sourceSets["main"].assets.directories.add(wakeAssets.get().asFile.absolutePath)
+    sourceSets["main"].assets.directories.apply {
+        add(wakeAssets.get().asFile.path)
+        if (withKomeTts) add(komeAssets.get().asFile.path)
+    }
 
     defaultConfig {
         applicationId = "jp.nuits.echomuse"
@@ -71,6 +107,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "MUSE_GADGET_SDK_VERSION", "\"$museGadgetSdkVersion\"")
+        buildConfigField("boolean", "KOME_TTS_ENABLED", withKomeTts.toString())
     }
 
     buildFeatures {

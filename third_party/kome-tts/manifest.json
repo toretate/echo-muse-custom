@@ -1,0 +1,47 @@
+[
+  {
+    "name": "mini.js",
+    "url": "https://raw.githubusercontent.com/satoru-net/kome-tts/6025327e574325dda3394d908d334de88925778c/web/mini.js",
+    "sha256": "5ed90eb6cf5c2daafd19de181f78acba075bf34d1b126776ba353a701c555300"
+  },
+  {
+    "name": "kome.wasm",
+    "url": "https://git.satoru.net/kome-tts/kome.wasm?v=69ac429c",
+    "sha256": "d896b0a322b5fd654e361ba7826b639c81c4a89a5344ecb3d8cfbf12783903de"
+  },
+  {
+    "name": "chibi-yomi-int4.gguf",
+    "url": "https://huggingface.co/simulacra-inc/chibi-yomi/resolve/d76d99c3c193db5bdd3086cb1723e80fb70749fd/chibi-runtime/chibi-yomi-int4.gguf",
+    "sha256": "a3257c28c7c8666c9918bcd59e9865098d94382af58bb515198816bade85a873"
+  },
+  {
+    "name": "voice-30kb.lzma",
+    "url": "https://raw.githubusercontent.com/satoru-net/kome-tts/6025327e574325dda3394d908d334de88925778c/voice/micro/voice-30kb.lzma",
+    "sha256": "253b6ccec934a04417a3c1c0d8f89d347c44d91e9f753a389e5630089e0fb126"
+  },
+  {
+    "name": "LICENSE",
+    "url": "https://raw.githubusercontent.com/satoru-net/kome-tts/6025327e574325dda3394d908d334de88925778c/LICENSE",
+    "sha256": "36dbd4235ba07efde1f88e70f553403b04a0d964892d21afbcdb28f41bcd3bd8"
+  },
+  {
+    "name": "NOTICE",
+    "url": "https://raw.githubusercontent.com/satoru-net/kome-tts/6025327e574325dda3394d908d334de88925778c/NOTICE",
+    "sha256": "8fd87cd9724b0b13382623e83f9d6c988563f77b1cb2bb95701cfc9eb1f4b49f"
+  },
+  {
+    "name": "LICENSE-ipadic.txt",
+    "url": "https://raw.githubusercontent.com/satoru-net/kome-tts/6025327e574325dda3394d908d334de88925778c/standalone/LICENSE-ipadic.txt",
+    "sha256": "0cc49a2743d845a9f3ea44ec3d7a6acc0aa8f0380772020310f3389713c45cbc"
+  },
+  {
+    "name": "LICENSE-lzma-rs",
+    "url": "https://raw.githubusercontent.com/gendx/lzma-rs/v0.3.0/LICENSE",
+    "sha256": "ad9f07faa5f6f671df93523293cf8c1ce24f14886fa101013c21536c7890c59b"
+  },
+  {
+    "name": "LICENSE-UNICODE",
+    "url": "https://raw.githubusercontent.com/unicode-rs/unicode-normalization/v0.1.26/LICENSE-UNICODE",
+    "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+  }
+]

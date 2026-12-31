@@ -3,6 +3,10 @@
 `echo-muse` is licensed under the [MIT License](LICENSE).
 `echo-muse` links third-party open-source components via Gradle (including [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) AARs that bundle `arm64-v8a` and `armeabi-v7a` native binaries `libmuse_opus.so` and `libmuse_wakeword.so`) governed by the licenses below.
 
+## Optional Kome-TTS notification speech
+
+Speech-enabled APKs contain [Kome-TTS and chibi-yomi](third_party/kome-tts/README.md) (Apache-2.0). The APK includes `LICENSE`, `NOTICE`, `LICENSE-ipadic.txt`, `LICENSE-lzma-rs` (MIT) and `LICENSE-UNICODE` (Unicode-3.0) in `assets/kome-tts/`. Keep these files with any redistributed runtime.
+
 ---
 
 ## 1. `nuitsjp/muse-gadget-android`
