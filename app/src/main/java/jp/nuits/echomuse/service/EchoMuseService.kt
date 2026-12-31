@@ -19,6 +19,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
+import android.widget.Toast
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -76,6 +77,7 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.SavedPairingState
 import jp.nuits.muse.protocol.ServerHosts
+import jp.nuits.muse.protocol.chat
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
@@ -125,6 +127,8 @@ object EchoMuseRuntime {
     private var bleServer: AndroidBlePairingServer? = null
     private var pairingCountdownJob: Job? = null
     private val nextControlSessionSeq = AtomicLong(0L)
+    private val externalNotificationSeq = AtomicLong(0L)
+    private val externalNotificationMutex = Mutex()
     private data class OwnedControlSession(
         val ownerKey: String,
         val session: LinkSession,
@@ -340,6 +344,57 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
         refreshStateFromDisk()
         ensureBackgroundLoops()
+    }
+
+    internal fun showExternalNotification(source: String, message: String): Boolean {
+        if (source != "Codex" && source != "agy") return false
+        val safeMessage = sanitizeDisplayText(message).trim().take(100)
+        if (safeMessage.isEmpty()) return false
+        _state.update { it.copy(pinnedNotice = "$source: $safeMessage") }
+        return true
+    }
+    internal fun sendExternalNotification(source: String, message: String): Boolean {
+        if (source != "Codex" && source != "agy") return false
+        val safeMessage = sanitizeDisplayText(message).trim().take(100)
+        if (safeMessage.isEmpty() || isCallActive) return false
+        val link = activeControlLink.get() ?: return false
+        val st = store ?: return false
+        if (!link.session.isReadyAndOpen || !st.matchesPairing(link.ownerKey)) return false
+
+        val sequence = externalNotificationSeq.incrementAndGet()
+        val notice = "$source: $safeMessage"
+        _state.update { current ->
+            if (current.pairedOwnerKey == link.ownerKey) current.copy(pinnedNotice = notice) else current
+        }
+        scope.launch {
+            try {
+                externalNotificationMutex.withLock {
+                    if (isCallActive || activeControlLink.get() !== link || !link.session.isReadyAndOpen ||
+                        !st.matchesPairing(link.ownerKey)
+                    ) return@withLock
+                    val reply = link.session.chat(
+                        "$notice\nこの通知内容をユーザーに短く伝える返答をしてください。",
+                        sessionId = null,
+                    )
+                        .asReversed()
+                        .firstOrNull { it.text.isNotBlank() }
+                    val answer = reply?.text
+                        ?.let(::sanitizeDisplayText)?.trim()?.take(72)
+                    if (externalNotificationSeq.get() == sequence && activeControlLink.get() === link) {
+                        _state.update { current ->
+                            if (current.pairedOwnerKey == link.ownerKey) {
+                                current.copy(pinnedNotice = if (answer.isNullOrEmpty()) notice else "$notice · Muse: $answer")
+                            } else current
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the original notice visible; chat sends are not retried here.
+            }
+        }
+        return true
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
@@ -2017,6 +2072,8 @@ class AdminCommandReceiver : BroadcastReceiver() {
         const val ACTION_START_CALL = "jp.nuits.echomuse.ACTION_START_CALL"
         const val ACTION_HANGUP = "jp.nuits.echomuse.ACTION_HANGUP"
         const val ACTION_TOGGLE_WAKEWORD = "jp.nuits.echomuse.ACTION_TOGGLE_WAKEWORD"
+        const val ACTION_SHOW_EXTERNAL_NOTIFICATION = "jp.nuits.echomuse.ACTION_SHOW_EXTERNAL_NOTIFICATION"
+        const val ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE = "jp.nuits.echomuse.ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE"
 
         internal fun startCall(intent: Intent, start: (String?) -> Boolean): Boolean {
             if (!intent.hasExtra("thread_id")) return start(null)
@@ -2029,6 +2086,33 @@ class AdminCommandReceiver : BroadcastReceiver() {
         val act = intent?.action ?: return
         EchoMuseRuntime.initialize(context)
         when (act) {
+            ACTION_SHOW_EXTERNAL_NOTIFICATION -> {
+                val source = intent.getStringExtra("source")?.takeIf { it == "Codex" || it == "agy" }
+                val message = intent.getStringExtra("message")
+                    ?.let(::sanitizeDisplayText)?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+                val accepted = source != null && message != null
+                if (accepted) {
+                    EchoMuseRuntime.showExternalNotification(source!!, message!!)
+                    Toast.makeText(context, "$source: $message", Toast.LENGTH_LONG).show()
+                }
+                resultCode = if (accepted) 0 else 1
+                resultData = if (accepted) "OK" else "ERROR: invalid notification"
+            }
+            ACTION_SEND_EXTERNAL_NOTIFICATION_TO_MUSE -> {
+                val source = intent.getStringExtra("source")?.takeIf { it == "Codex" || it == "agy" }
+                val message = intent.getStringExtra("message")
+                    ?.let(::sanitizeDisplayText)?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+                val accepted = source != null && message != null
+                if (accepted) EchoMuseRuntime.showExternalNotification(source!!, message!!)
+                val sentToMuse = accepted && EchoMuseRuntime.sendExternalNotification(source!!, message!!)
+                if (accepted && !sentToMuse) Toast.makeText(context, "$source: $message", Toast.LENGTH_LONG).show()
+                resultCode = if (accepted) 0 else 1
+                resultData = when {
+                    sentToMuse -> "OK: queued for Muse"
+                    accepted -> "OK: local notification"
+                    else -> "ERROR: invalid notification"
+                }
+            }
             ACTION_SET_TOKEN -> {
                 val tok = intent.getStringExtra("token") ?: ""
                 val res = EchoMuseRuntime.setSdkToken(tok)

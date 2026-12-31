@@ -90,6 +90,39 @@ After pairing, the device switches to the standby clock screen. Just say **"Hey 
 
 During a voice or video call, ask Muse in ordinary words to show an image or diagram, such as “この話を図にして画面に出して”. The image must be available in Muse's VM workspace. Echo Muse displays it over the avatar. Tap the image to enlarge it. Ask Muse to clear the image, or end the call to restore the avatar. Files are limited to 2 MiB, 4096 pixels per side, and 8 megapixels. This feature displays images from Muse's VM and does not receive photos from your phone.
 
+### Codex and agy status notifications
+
+Echo Muse can show short status text locally or send it through its existing paired Gadget session. To test the local Android toast from the workspace root:
+
+```powershell
+.\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE
+```
+
+
+Use `-ViaMuse` to also post the short status to the Muse main chat through the Echo's existing Gadget session. The standby notice line shows the status immediately and replaces it with Muse's short reply when one arrives. This sends only the supplied notification text and Muse's reply through the Muse service; it does not upload Codex transcripts or SDK tokens. It does not need another Linux Gadget or pairing.
+
+```powershell
+.\upstream\scripts\notify-echo-muse.ps1 -Source Codex -Message 'テスト通知' -Serial G0911B0593230KNE -ViaMuse
+```
+
+
+Codex can call `scripts/codex-notify.ps1` from its global `notify` setting for `agent-turn-complete` events. Project-local Codex settings do not install that global notification command. Add this command to the user-level Codex `config.toml`, replacing the placeholder with the executable and arguments from the existing `notify` command so the existing notification still runs:
+
+```toml
+notify = [
+  'pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+  'C:\workspace\workspace-win\echo-muse\upstream\scripts\codex-notify.ps1',
+  '-ForwardCommand', 'C:\path\to\existing-notifier.exe',
+  '-ForwardArgument', 'turn-ended'
+]
+```
+
+Use PowerShell 7 (`pwsh`) for this script. The adapter ignores events other than `agent-turn-complete` and keeps Codex running if ADB is unavailable. It forwards the existing Codex Computer Use notifier when `-ForwardCommand` and `-ForwardArgument turn-ended` are configured.
+
+The optional `scripts/codex-hook.ps1` also handles Codex `PermissionRequest`, `Stop`, `SubagentStop`, and `SessionEnd` hook events. The example at `docs/codex-hooks.json.example` registers the approval notification; merge it into the user-level `%USERPROFILE%\.codex\hooks.json` and review/trust it in Codex. Keep only `PermissionRequest` by default because the global `notify` command already reports turn completion.
+
+For agy, launch the CLI through `scripts/agy-with-notify.ps1`: from the workspace root, run `.\upstream\scripts\agy-with-notify.ps1 --version`; from this source directory, run `.\scripts\agy-with-notify.ps1 --version`. It forwards the CLI arguments and exit code, then sends a Gadget notification when the CLI exits. The wrapper needs exactly one online ADB device; when several devices are connected, use `notify-echo-muse.ps1 -Serial <serial>` to send a test directly. This wrapper reports process exit, so it does not notify for each turn in a CLI session that stays open.
+
 ## Updating an existing installation (adding or updating the communication SDK)
 
 Updates to the protocol implementation and native libraries (`libmuse_wakeword.so` / `libmuse_opus.so`), along with interoperability tests, are handled in the [`nuitsjp/muse-gadget-android`](https://github.com/nuitsjp/muse-gadget-android) repository. The developer verifies each version on a physical Echo Show 5 before its official release.
